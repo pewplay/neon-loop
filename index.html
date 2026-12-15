@@ -1,15 +1,81 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
+  <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#271126">
+  <meta name="theme-color" content="#160b2e">
   <title>Neon Loop</title>
+  <script src="ui/pewplay-theme.js"></script>
+  <link rel="stylesheet" href="ui/pewplay-ui.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <canvas id="game" aria-label="Neon Loop game area"></canvas>
-  <div id="safe-area" aria-hidden="true"></div>
+  <main id="app">
+    <section id="play" class="hidden" aria-label="Neon Loop game">
+      <header id="head">
+        <div class="stat"><span class="stat-label">Score</span><span id="stat-score" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label">Time</span><span id="stat-time" class="stat-value">0.0s</span></div>
+        <div class="stat"><span class="stat-label">Speed</span><span id="stat-speed" class="stat-value">0</span></div>
+        <div class="stat"><span class="stat-label">Shield</span><span id="stat-shield" class="stat-value">—</span></div>
+        <div class="topbar">
+          <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
+          </button>
+          <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </header>
+      <div id="stage">
+        <canvas id="game" width="960" height="600" role="img" aria-label="A neon car circling a glowing ring. Crystal rocks fly out from the centre; tap to reverse direction and dodge them."></canvas>
+        <div id="banner" class="hidden" aria-hidden="true"></div>
+      </div>
+      <p id="log" aria-live="polite">Tap, click or press Space to reverse direction.</p>
+      <p id="hint"><strong>Space / click / tap</strong> reverses your car — but every reversal makes it faster. The chevron <strong>▼</strong> on the ring marks where each rock will cross. Grab <strong>★ stars</strong> (+25), shave rocks for <strong>near-miss +15</strong>, and pick up the <strong>◎ shield</strong> to survive one hit. <strong>Esc</strong> pauses, <strong>M</strong> sound.</p>
+    </section>
+
+    <section id="start" class="pp-start" aria-labelledby="start-title">
+      <div class="pp-start-inner">
+        <header class="pp-start-head">
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#160b2e"/><circle cx="26" cy="26" r="16" fill="none" stroke="#ff5ea8" stroke-width="3"/><circle cx="26" cy="26" r="9" fill="none" stroke="#2ee6c8" stroke-width="2" stroke-dasharray="4 3"/><path d="M26 4l5 8H21z" fill="#ffe45e"/><circle cx="26" cy="26" r="2.6" fill="#fff"/></svg>
+          <div>
+            <h1 id="start-title" class="pp-start-title">Neon Loop</h1>
+            <p class="pp-start-lead">Your little comet-car circles a glowing ring on its own. Crystal rocks burst out of the tunnel core — one tap flips your direction, and every flip makes you faster.</p>
+          </div>
+        </header>
+        <div class="pp-modes">
+          <article class="pp-mode">
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 480 150" aria-hidden="true"><rect width="480" height="150" fill="#160b2e"/><circle cx="240" cy="75" r="58" fill="none" stroke="#ff5ea8" stroke-width="5"/><circle cx="240" cy="75" r="40" fill="none" stroke="#7c5cff" stroke-width="3" stroke-dasharray="7 6"/><circle cx="240" cy="75" r="22" fill="none" stroke="#2ee6c8" stroke-width="3"/><path d="M240 8l9 14h-18z" fill="#ffe45e"/><path d="M240 66l8 9-8 9-8-9z" fill="#ff6b5e"/><path d="M300 118l7 12h-14z" fill="#ffb454"/><path d="M168 110l10 5-4 10-10-5z" fill="#4da3ff"/><circle cx="240" cy="75" r="4" fill="#fff"/></svg>
+            <h2 class="pp-mode-title">Flip late, flip rarely</h2>
+            <p class="pp-mode-text"><strong>Gentle</strong>: slower rocks, shield fitted. <strong>Classic</strong>: the pure loop. <strong>Overdrive ×1.5</strong>: faster everything, score and a half. Stars +25, near-miss +15.</p>
+            <div class="pp-seg" role="group" aria-label="Mode">
+              <button type="button" data-mode="gentle">Gentle</button>
+              <button type="button" data-mode="classic">Classic</button>
+              <button type="button" data-mode="overdrive">Overdrive ×1.5</button>
+            </div>
+            <button id="btn-play" class="pp-btn primary" type="button">Start the loop!</button>
+          </article>
+        </div>
+        <p id="record" class="pp-start-foot"></p>
+      </div>
+    </section>
+
+    <div id="overlay" class="pp-overlay hidden">
+      <div class="pp-panel" role="dialog" aria-labelledby="ov-name">
+        <div class="pp-head">
+          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#160b2e"/><circle cx="26" cy="26" r="16" fill="none" stroke="#ff5ea8" stroke-width="3"/><path d="M26 4l5 8H21z" fill="#ffe45e"/></svg>
+          <div id="ov-title" class="pp-eyebrow"></div>
+          <h2 id="ov-name" class="pp-title"></h2>
+        </div>
+        <p id="ov-text" class="pp-text"></p>
+        <dl id="ov-stats"></dl>
+        <div class="pp-actions">
+          <button id="ov-main" class="pp-btn primary" type="button">Loop again</button>
+          <button id="ov-menu" class="pp-btn ghost" type="button">Back to start</button>
+        </div>
+      </div>
+    </div>
+  </main>
   <script src="game.js"></script>
 </body>
 </html>

@@ -1,815 +1,561 @@
-/*
- * Neon Loop
- * Based on "Lazer Car" by Mateusz Misztoft for js13kGames 2017 (MIT License).
- * Rebuilt for PewPlay: resolution-independent rendering, full-screen responsive
- * layout, crisp high-DPI drawing, pointer/touch controls and pause support.
- */
+/* Neon Loop — PewPlay original. One-button ring dodger written from scratch:
+   graphics and sounds are generated in code, no external assets or network. */
 (function () {
   'use strict';
 
-  // ---------------------------------------------------------------------------
-  // Constants
-  // ---------------------------------------------------------------------------
-
-  var STORAGE_KEY = 'neon-loop:best';
-
-  // The shorter side of the screen always maps to WORLD logical units, so the
-  // gameplay (ring radius, obstacle speed, sizes) is identical on every device.
-  var WORLD = 720;
-  var CAR_SCALE = 9; // car sprite is 20 x 12 units
-  var PLAYER_DISTANCE = (WORLD - CAR_SCALE * 20) / 2; // ring radius used for collisions
-  var CAR_OFFSET_Y = WORLD / 2 - CAR_SCALE * 12 - 20;
-  var OBSTACLE_SPEED = 200; // logical units per second
-  var OBSTACLE_GROWTH = 4; // scale units per second
-  var OBSTACLE_MAX_SCALE = 35;
-  var HIT_ANGLE = 20; // degrees on each side of the car
-  var START_SPEED = 50; // degrees per second
-  var SPEED_STEP = 5; // added on every direction change
-  var RESTART_DELAY = 0.7; // seconds before a game over can be dismissed
-
-  var PINK = '#f061a3';
-  var LABEL_BG = 'rgba(240, 97, 163, .9)';
-
-  // ---------------------------------------------------------------------------
-  // Helpers
-  // ---------------------------------------------------------------------------
-
-  function random(min, max) {
-    return Math.floor(Math.random() * (max - min + 1)) + min;
-  }
-
-  function drawLine(c, points) {
-    for (var p = 0; p < points.length; p++) {
-      c.lineTo(points[p][0], points[p][1]);
-    }
-  }
-
-  function colorStop(gradient, stops) {
-    for (var s = 0; s < stops.length; s++) {
-      gradient.addColorStop(stops[s][0], stops[s][1]);
-    }
-  }
-
-  function clamp(v, min, max) {
-    return Math.max(min, Math.min(max, v));
-  }
-
-  function loadBest() {
-    try {
-      return parseInt(localStorage.getItem(STORAGE_KEY), 10) || 0;
-    } catch (e) {
-      return 0;
-    }
-  }
-
-  function saveBest(value) {
-    try {
-      localStorage.setItem(STORAGE_KEY, String(value));
-    } catch (e) {
-      /* storage unavailable: ignore */
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Canvas & view
-  // ---------------------------------------------------------------------------
-
-  var canvas = document.getElementById('game');
-  var ctx = canvas.getContext('2d');
-  var safeEl = document.getElementById('safe-area');
-  var bgCanvas = document.createElement('canvas');
-  var bgCtx = bgCanvas.getContext('2d');
-
-  var view = {
-    cssW: 1, cssH: 1, // CSS pixels
-    dpr: 1,
-    k: 1, // CSS pixels per logical unit
-    w: WORLD, h: WORLD, // logical size
-    cx: WORLD / 2, cy: WORLD / 2,
-    maxSize: WORLD,
-    u: 1, // scale for HUD text (CSS pixels)
-    safe: { t: 0, r: 0, b: 0, l: 0 }
+  var W = 960, H = 600, CX = W / 2, CY = H / 2 + 6, RING = 228;
+  var STEP = 1 / 120;
+  var MODES = {
+    gentle:    { label: 'Gentle',        speed0: 52, accel: 2.2, rockTime: 2.6,  spawn: 1.25, mult: 1,   shield: true },
+    classic:   { label: 'Classic',       speed0: 68, accel: 3.6, rockTime: 2.05, spawn: 0.95,  mult: 1,   shield: false },
+    overdrive: { label: 'Overdrive ×1.5', speed0: 84, accel: 4.6, rockTime: 1.8,  spawn: 0.82,  mult: 1.5, shield: false }
+  };
+  var ROCK_TYPES = {
+    crystal: { half: 8.5, timeMul: 1,    color: '#ff6b5e', sides: 4 },
+    shard:   { half: 6.5, timeMul: 0.78, color: '#ffb454', sides: 3 },
+    boulder: { half: 13,  timeMul: 1.08, color: '#4da3ff', sides: 6 }
   };
 
-  var stars = [];
-  var circles = [];
+  function $(id) { return document.getElementById(id); }
+  var canvas = $('game'), ctx = canvas.getContext('2d');
+  var els = {
+    play: $('play'), start: $('start'), overlay: $('overlay'), banner: $('banner'),
+    score: $('stat-score'), time: $('stat-time'), speed: $('stat-speed'), shield: $('stat-shield'),
+    log: $('log'), record: $('record'),
+    ovTitle: $('ov-title'), ovName: $('ov-name'), ovText: $('ov-text'), ovStats: $('ov-stats'),
+    ovMain: $('ov-main'), ovMenu: $('ov-menu'), btnPlay: $('btn-play'), btnPause: $('btn-pause'), btnSound: $('btn-sound')
+  };
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  function readSafeArea() {
-    var cs = getComputedStyle(safeEl);
-    view.safe.t = parseFloat(cs.paddingTop) || 0;
-    view.safe.r = parseFloat(cs.paddingRight) || 0;
-    view.safe.b = parseFloat(cs.paddingBottom) || 0;
-    view.safe.l = parseFloat(cs.paddingLeft) || 0;
+  function store(k, v) { try { if (v === undefined) return localStorage.getItem('neon-loop:' + k); localStorage.setItem('neon-loop:' + k, v); } catch (e) { return null; } }
+  var mode = MODES[store('mode')] ? store('mode') : 'classic';
+  var muted = store('muted') === '1';
+
+  /* ---------- sound (WebAudio, from code) ---------- */
+  var AC = null;
+  function beep(f0, f1, dur, type, vol) {
+    if (muted) return;
+    try {
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      if (AC.state === 'suspended') AC.resume();
+      var o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime;
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+      g.gain.setValueAtTime(vol || 0.12, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + dur + 0.02);
+    } catch (e) { /* no audio */ }
+  }
+  function crashSound() {
+    if (muted) return;
+    try {
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      var len = AC.sampleRate * 0.35, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
+      for (var i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
+      var s = AC.createBufferSource(), g = AC.createGain(), f = AC.createBiquadFilter();
+      s.buffer = buf; f.type = 'lowpass'; f.frequency.value = 900; g.gain.value = 0.25;
+      s.connect(f); f.connect(g); g.connect(AC.destination); s.start();
+    } catch (e) { /* no audio */ }
+    beep(220, 40, 0.4, 'sawtooth', 0.1);
   }
 
-  function resize() {
-    var w = Math.max(1, canvas.clientWidth || window.innerWidth);
-    var h = Math.max(1, canvas.clientHeight || window.innerHeight);
-    var dpr = clamp(window.devicePixelRatio || 1, 1, 3);
+  /* ---------- state ---------- */
+  var S = null;
+  function freshState() {
+    var m = MODES[mode];
+    return {
+      running: false, paused: false, over: false,
+      angle: -90, dir: 1, speed: m.speed0, flips: 0, flipCd: 0,
+      time: 0, score: 0, rocks: [], pickups: [],
+      spawnIn: 0.9, starIn: 3.2, shieldIn: 17,
+      shield: m.shield, invuln: 0, near: 0, stars: 0, phase: 0, shake: 0, flash: 0
+    };
+  }
+  S = freshState();
 
-    view.cssW = w;
-    view.cssH = h;
-    view.dpr = dpr;
-    view.k = Math.min(w, h) / WORLD;
-    view.w = w / view.k;
-    view.h = h / view.k;
-    view.cx = view.w / 2;
-    view.cy = view.h / 2;
-    view.maxSize = Math.max(view.w, view.h);
-    view.u = clamp(Math.min(w, h) / WORLD, 0.8, 1.6);
-    readSafeArea();
+  function angDiff(a, b) {
+    var d = Math.abs(((a - b) % 360 + 540) % 360 - 180);
+    return d;
+  }
+  function best(m) { return parseInt(store('best-' + m) || '0', 10) || 0; }
+  function log(msg) { els.log.textContent = msg; }
+  var bannerTimer = null;
+  function banner(msg) {
+    els.banner.textContent = msg;
+    els.banner.classList.remove('hidden');
+    clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(function () { els.banner.classList.add('hidden'); }, 1300);
+  }
 
-    canvas.width = bgCanvas.width = Math.round(w * dpr);
-    canvas.height = bgCanvas.height = Math.round(h * dpr);
+  function spawnRock(angle, type, t) {
+    var m = MODES[mode];
+    if (!type) {
+      var r = Math.random();
+      type = 'crystal';
+      if (S.time > 25 && r < 0.22) type = 'boulder';
+      else if (S.time > 11 && r < 0.48) type = 'shard';
+    }
+    var travel = Math.max(1.3, m.rockTime - S.time * 0.004) * ROCK_TYPES[type].timeMul;
+    S.rocks.push({
+      angle: angle === undefined ? Math.random() * 360 : angle,
+      type: type, t: t || 0, travel: travel,
+      spin: Math.random() * 360, spinV: (Math.random() * 140 + 60) * (Math.random() < 0.5 ? -1 : 1),
+      judged: false
+    });
+  }
+  function spawnPickup(kind, angle) {
+    S.pickups.push({ kind: kind, angle: angle === undefined ? Math.random() * 360 : angle, age: 0, ttl: kind === 'star' ? 9 : 12 });
+  }
 
-    setupBackground();
-    renderBackground();
+  function addScore(n, why) {
+    var v = Math.round(n * MODES[mode].mult);
+    S.score += v;
+    if (why) banner(why + ' +' + v);
+    return v;
+  }
+
+  function flip() {
+    if (!S.running || S.paused || S.over || S.flipCd > 0) return false;
+    S.dir = -S.dir;
+    S.flips++;
+    S.speed += MODES[mode].accel;
+    S.flipCd = 0.12;
+    beep(S.dir > 0 ? 520 : 760, S.dir > 0 ? 880 : 420, 0.12, 'triangle', 0.1);
+    log('Reversed! Speed now ' + Math.round(S.speed * 1.6) + ' km/h after ' + S.flips + (S.flips === 1 ? ' flip.' : ' flips.'));
+    return true;
+  }
+
+  function hitRock(rock) {
+    if (S.invuln > 0) return;
+    if (S.shield) {
+      S.shield = false;
+      S.invuln = 1.4;
+      S.rocks = S.rocks.filter(function (r) { return r.t < 0.5; });
+      S.flash = 0.35; S.shake = reduced ? 0 : 7;
+      banner('◎ Shield saved you!');
+      log('Your shield shattered on a ' + rock.type + ' — you are still looping, briefly untouchable.');
+      beep(980, 240, 0.3, 'square', 0.08);
+      return;
+    }
+    gameOver(rock);
+  }
+
+  function gameOver(rock) {
+    S.over = true; S.running = false; S.shake = reduced ? 0 : 12; S.flash = 0.5;
+    crashSound();
+    var finalScore = Math.floor(S.score);
+    var prevBest = best(mode), isBest = finalScore > prevBest;
+    if (isBest) store('best-' + mode, String(finalScore));
+    els.ovTitle.textContent = MODES[mode].label + (isBest ? ' · new best!' : '');
+    els.ovName.textContent = 'The loop breaks';
+    els.ovText.textContent = 'A ' + rock.type + ' crossed the ring right where your car was, after ' +
+      S.time.toFixed(1) + ' seconds and ' + S.flips + (S.flips === 1 ? ' flip' : ' flips') +
+      '. Flip later next time — every reversal only makes you faster.';
+    els.ovStats.innerHTML =
+      '<dt>Score</dt><dd>' + finalScore + '</dd>' +
+      '<dt>Best (' + MODES[mode].label + ')</dt><dd>' + Math.max(prevBest, finalScore) + '</dd>' +
+      '<dt>Survived</dt><dd>' + S.time.toFixed(1) + 's</dd>' +
+      '<dt>Near misses</dt><dd>' + S.near + '</dd>' +
+      '<dt>Stars ★</dt><dd>' + S.stars + '</dd>' +
+      '<dt>Top speed</dt><dd>' + Math.round(S.speed * 1.6) + ' km/h</dd>';
+    els.ovMain.textContent = 'Loop again';
+    els.overlay.classList.remove('hidden');
+    els.ovMain.focus();
+    log('Crash! Final score ' + finalScore + (isBest ? ', a new best.' : '.'));
     draw();
   }
 
-  function worldTransform(c) {
-    var s = view.dpr * view.k;
-    c.setTransform(s, 0, 0, s, 0, 0);
-  }
+  function step(dt) {
+    var m = MODES[mode];
+    S.time += dt;
+    S.score += 10 * m.mult * dt;
+    S.angle = (S.angle + S.dir * S.speed * dt) % 360;
+    if (S.flipCd > 0) S.flipCd -= dt;
+    if (S.invuln > 0) S.invuln -= dt;
+    if (S.flash > 0) S.flash -= dt;
+    if (!reduced) S.phase = (S.phase + dt * (0.25 + S.speed / 220)) % 1;
 
-  function uiTransform(c) {
-    c.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Background (static: pre-rendered once per resize)
-  // ---------------------------------------------------------------------------
-
-  function setupBackground() {
-    var gridGapWidth = 3;
-    var gridGap = Math.floor(view.maxSize / gridGapWidth);
-
-    circles = [];
-    for (var c = 0; c < gridGap + 1; c++) {
-      if (gridGapWidth * (c * c) * 2 < view.maxSize + 100) {
-        circles.push(gridGapWidth * c * c);
-      }
+    S.spawnIn -= dt;
+    if (S.spawnIn <= 0) {
+      spawnRock();
+      var base = Math.max(0.42, m.spawn - S.time * 0.008);
+      S.spawnIn = base * (0.8 + Math.random() * 0.45);
+    }
+    S.starIn -= dt;
+    if (S.starIn <= 0) { spawnPickup('star'); S.starIn = 4 + Math.random() * 3.5; }
+    if (!S.shield) {
+      S.shieldIn -= dt;
+      if (S.shieldIn <= 0) { spawnPickup('shield'); S.shieldIn = 26 + Math.random() * 8; }
     }
 
-    stars = [];
-    for (var s = 0; s < view.maxSize / 10; s++) {
-      stars.push({
-        x: random(0, Math.round(view.w)),
-        y: random(0, Math.round(view.h)),
-        r: random(1, 3),
-        o: random(1, 10) / 10
-      });
-    }
-  }
-
-  function renderBackground() {
-    var c = bgCtx;
-    var cx = view.cx;
-    var cy = view.cy;
-    var maxSize = view.maxSize;
-
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, bgCanvas.width, bgCanvas.height);
-    worldTransform(c);
-
-    // sky / floor with the neon horizon
-    var gradient = c.createLinearGradient(0, 0, 0, view.h);
-    colorStop(gradient, [
-      [0, '#441541'],
-      [0.48, '#441541'],
-      [0.499, '#f742a3'],
-      [0.5, '#fa71b9'],
-      [0.501, '#f742a3'],
-      [0.52, '#271126'],
-      [1, '#271126']
-    ]);
-    c.fillStyle = gradient;
-    c.fillRect(0, 0, view.w, view.h);
-
-    // stars
-    for (var s = 0; s < stars.length; s++) {
-      c.beginPath();
-      c.arc(stars[s].x, stars[s].y, stars[s].r / 2, 0, 2 * Math.PI);
-      c.fillStyle = 'rgba(255, 255, 255, ' + stars[s].o + ')';
-      c.fill();
-    }
-
-    // central glow
-    var radial = c.createRadialGradient(cx, cy, 1, cx, cy, maxSize / 2);
-    colorStop(radial, [
-      [0, 'rgba(255, 255, 255, 1)'],
-      [0.01, 'rgba(255, 255, 255, .7)'],
-      [0.07, 'rgba(247, 66, 163, .5)'],
-      [0.2, 'rgba(247, 66, 163, .3)'],
-      [0.5, 'rgba(247, 66, 163, .1)'],
-      [1, 'rgba(247, 66, 163, 0)']
-    ]);
-    c.beginPath();
-    c.arc(cx, cy, maxSize / 2, 0, 2 * Math.PI);
-    c.fillStyle = radial;
-    c.fill();
-
-    // tunnel rings
-    for (var i = 0; i < circles.length; i++) {
-      var alpha = i / circles.length;
-      c.beginPath();
-      c.arc(cx, cy, circles[i], 0, 2 * Math.PI);
-      c.lineWidth = 2;
-      c.strokeStyle = 'rgba(195, 135, 255, ' + alpha + ')';
-      c.stroke();
-      c.beginPath();
-      c.arc(cx, cy, circles[i], 0, 2 * Math.PI);
-      c.lineWidth = 4;
-      c.strokeStyle = 'rgba(78, 176, 237, ' + alpha / 5 + ')';
-      c.stroke();
-    }
-
-    // tunnel spokes
-    var lineGradient = c.createRadialGradient(cx, cy, 1, cx, cy, maxSize);
-    colorStop(lineGradient, [
-      [0, 'rgba(50, 106, 222, 0)'],
-      [0.2, 'rgba(195, 135, 255, 1)'],
-      [1, '#c387ff']
-    ]);
-    c.lineWidth = 2;
-    c.strokeStyle = lineGradient;
-    for (var l = 0; l < 12; l++) {
-      var a = (30 * l * Math.PI) / 180;
-      c.beginPath();
-      c.moveTo(cx, cy);
-      c.lineTo(cx + Math.cos(a) * maxSize, cy + Math.sin(a) * maxSize);
-      c.stroke();
-    }
-  }
-
-  // ---------------------------------------------------------------------------
-  // Sprites (vector, drawn in their own unit space)
-  // ---------------------------------------------------------------------------
-
-  function drawCarSprite(c) {
-    c.beginPath();
-    c.moveTo(5, 3);
-    drawLine(c, [[8, 3], [8, 4], [4, 4], [5, 3]]);
-    c.moveTo(12, 3);
-    drawLine(c, [[15, 3], [16, 4], [12, 4], [12, 3]]);
-    c.moveTo(4, 10);
-    drawLine(c, [[16, 10], [15, 11], [5, 11], [4, 10]]);
-    c.rect(0, 6, 1, 2);
-    c.rect(5, 6, 10, 2);
-    c.rect(19, 6, 1, 2);
-    c.rect(1, 11, 3, 1);
-    c.rect(16, 11, 3, 1);
-    c.lineWidth = 2 / CAR_SCALE;
-    c.strokeStyle = '#000';
-    c.stroke();
-    c.fillStyle = 'rgba(0, 0, 0, .7)';
-    c.fill();
-
-    c.beginPath();
-    c.fillStyle = 'rgba(255, 255, 255, .7)';
-    c.rect(4, 6, 1, 1);
-    c.rect(15, 6, 1, 1);
-    c.fill();
-
-    // tail lights
-    c.beginPath();
-    c.fillStyle = 'rgba(255, 0, 0, .5)';
-    c.moveTo(1, 6);
-    drawLine(c, [[4, 6], [4, 7], [5, 7], [5, 8], [1, 8], [1, 6]]);
-    c.moveTo(16, 6);
-    drawLine(c, [[19, 6], [19, 8], [15, 8], [15, 7], [16, 7], [16, 6]]);
-    c.fill();
-
-    // body
-    c.beginPath();
-    c.fillStyle = 'rgba(78, 96, 170, .7)';
-    c.moveTo(5, 0);
-    drawLine(c, [
-      [15, 0], [17, 3], [19, 4], [20, 5], [20, 6], [0, 6], [0, 5], [1, 4], [3, 3],
-      [5, 0], [5, 1], [5, 3], [4, 4], [8, 4], [8, 3], [12, 3], [12, 4], [16, 4],
-      [15, 3], [15, 1], [5, 1], [5, 0]
-    ]);
-    c.moveTo(0, 8);
-    drawLine(c, [
-      [20, 8], [20, 9], [19, 11], [15, 11], [16, 10], [4, 10], [5, 11], [1, 11],
-      [0, 9], [0, 8]
-    ]);
-    c.fill();
-
-    // outline
-    c.beginPath();
-    c.moveTo(5, 0);
-    drawLine(c, [
-      [15, 0], [17, 3], [19, 4], [20, 5], [20, 9], [19, 11], [1, 11], [0, 9],
-      [0, 5], [1, 4], [3, 3], [5, 0]
-    ]);
-    c.moveTo(0, 5);
-    c.lineTo(20, 5);
-    c.moveTo(0, 9);
-    c.lineTo(20, 9);
-    c.rect(5, 1, 10, 2);
-    c.rect(8, 3, 4, 1);
-    c.rect(1, 6, 4, 2);
-    c.rect(4, 6, 1, 1);
-    c.rect(15, 6, 4, 2);
-    c.rect(15, 6, 1, 1);
-    c.lineWidth = 2 / 14;
-    c.strokeStyle = '#4e60aa';
-    c.stroke();
-  }
-
-  var ROCK_OUTLINE = [[8, 3], [8, 12], [5, 14], [2, 13], [0, 11], [1, 5], [3, 2], [5, 0]];
-
-  function drawRockSprite(c, scale) {
-    c.beginPath();
-    c.moveTo(5, 0);
-    drawLine(c, ROCK_OUTLINE);
-    c.fillStyle = 'rgba(240, 97, 163, .5)';
-    c.fill();
-
-    var gradient = c.createLinearGradient(10, 0, 0, 10);
-    colorStop(gradient, [
-      [0, '#4e60aa'],
-      [0.5, '#f061a3'],
-      [1, '#f97862']
-    ]);
-
-    c.beginPath();
-    c.moveTo(5, 0);
-    drawLine(c, ROCK_OUTLINE);
-    c.lineTo(5, 14);
-    c.moveTo(3, 2);
-    drawLine(c, [[5, 4], [8, 3]]);
-    c.moveTo(3, 2);
-    drawLine(c, [[3, 6], [5, 14]]);
-    c.moveTo(1, 5);
-    drawLine(c, [[3, 6], [2, 13]]);
-    c.moveTo(5, 4);
-    c.lineTo(8, 12);
-    c.lineWidth = 2 / scale;
-    c.strokeStyle = gradient;
-    c.stroke();
-  }
-
-  // ---------------------------------------------------------------------------
-  // Game state
-  // ---------------------------------------------------------------------------
-
-  var state = 'menu'; // 'menu' | 'play' | 'over'
-  var paused = false;
-  var clock = 0; // seconds of unpaused time
-  var inputMode = window.matchMedia && window.matchMedia('(pointer: coarse)').matches ? 'touch' : 'key';
-
-  var run = {
-    points: 0,
-    pointsAcc: 0,
-    spawnIn: 1,
-    speed: START_SPEED,
-    rotate: 90,
-    clockwise: true,
-    back: [],
-    front: [],
-    time: 0,
-    overAt: 0,
-    flash: 0,
-    newBest: false
-  };
-  var best = loadBest();
-
-  function createObstacle() {
-    var side = random(0, 1000) > 499 ? -1 : 1;
-    var endX, endY;
-    if (random(0, 999) > 499) {
-      endX = view.w * side * 2;
-      endY = random(0, Math.round(view.h));
-    } else {
-      endX = random(0, Math.round(view.w));
-      endY = view.h * side * 2;
-    }
-    var dx = endX - view.cx;
-    var dy = endY - view.cy;
-    var d = Math.sqrt(dx * dx + dy * dy) || 1;
-    return {
-      x: 0, // offset from the screen centre
-      y: 0,
-      dirX: dx / d,
-      dirY: dy / d,
-      scale: 1,
-      rotate: random(0, 3),
-      dist: 0,
-      alive: true
-    };
-  }
-
-  function updateObstacle(o, dt) {
-    if (o.scale < OBSTACLE_MAX_SCALE) o.scale += dt * OBSTACLE_GROWTH;
-    o.x += o.dirX * OBSTACLE_SPEED * dt;
-    o.y += o.dirY * OBSTACLE_SPEED * dt;
-    var c = obstacleCentre(o);
-    o.cx = c[0];
-    o.cy = c[1];
-    o.dist = Math.sqrt(c[0] * c[0] + c[1] * c[1]);
-    if (o.dist > view.maxSize + 600) o.alive = false;
-  }
-
-  // Visual centre of a rock (relative to the screen centre): the sprite is
-  // 8 x 14 units, drawn rotated in 90 degree steps around a small offset.
-  function obstacleCentre(o) {
-    var upright = o.rotate === 0 || o.rotate === 2;
-    var lx = 4 * o.scale;
-    var ly = 7 * o.scale;
-    var rx = [lx, -ly, -lx, ly][o.rotate];
-    var ry = [ly, lx, -ly, -lx][o.rotate];
-    return [o.x + (upright ? 12 : 6) + rx, o.y + (upright ? 6 : 12) + ry];
-  }
-
-  function drawObstacle(o) {
-    var upright = o.rotate === 0 || o.rotate === 2;
-    ctx.save();
-    ctx.translate(view.cx + o.x + (upright ? 12 : 6), view.cy + o.y + (upright ? 6 : 12));
-    ctx.scale(o.scale, o.scale);
-    ctx.rotate((o.rotate * Math.PI) / 2);
-    drawRockSprite(ctx, o.scale);
-    ctx.restore();
-  }
-
-  function drawCar() {
-    ctx.save();
-    ctx.translate(view.cx, view.cy);
-    ctx.rotate(((run.rotate - 90) * Math.PI) / 180);
-    ctx.translate(-10 * CAR_SCALE, CAR_OFFSET_Y);
-    ctx.scale(CAR_SCALE, CAR_SCALE);
-    drawCarSprite(ctx);
-    ctx.restore();
-  }
-
-  function collides(o) {
-    var angle = (Math.atan2(o.cy, o.cx) * 180) / Math.PI;
-    var diff = Math.abs(((run.rotate - angle) % 360 + 540) % 360 - 180);
-    return diff < HIT_ANGLE;
-  }
-
-  function startRun() {
-    state = 'play';
-    paused = false;
-    run.points = 0;
-    run.pointsAcc = 0;
-    run.spawnIn = 1;
-    run.speed = START_SPEED;
-    run.rotate = 90;
-    run.clockwise = true;
-    run.back = [];
-    run.front = [];
-    run.time = 0;
-    run.flash = 0;
-    run.newBest = false;
-  }
-
-  function changeDirection() {
-    run.clockwise = !run.clockwise;
-    run.speed += SPEED_STEP;
-  }
-
-  function gameOver() {
-    state = 'over';
-    run.overAt = clock;
-    run.flash = 1;
-    if (run.points > best) {
-      best = run.points;
-      run.newBest = true;
-      saveBest(best);
-    }
-  }
-
-  function press() {
-    if (paused) {
-      paused = false;
-      return;
-    }
-    if (state === 'menu') {
-      startRun();
-    } else if (state === 'play') {
-      changeDirection();
-    } else if (state === 'over' && clock - run.overAt >= RESTART_DELAY) {
-      startRun();
-    }
-  }
-
-  function update(dt) {
-    if (run.flash > 0) run.flash = Math.max(0, run.flash - dt * 2.5);
-    if (state !== 'play' || paused) return;
-
-    run.time += dt;
-    run.pointsAcc += dt;
-    while (run.pointsAcc >= 0.1) {
-      run.points++;
-      run.pointsAcc -= 0.1;
-    }
-
-    run.spawnIn -= dt;
-    if (run.spawnIn <= 0) {
-      run.back.push(createObstacle());
-      run.spawnIn = random(1000, 3000) / 1000;
-    }
-
-    // Rocks behind the car: once they reach the car's ring they either hit it
-    // or pass in front of it.
-    for (var i = run.back.length - 1; i >= 0; i--) {
-      var o = run.back[i];
-      updateObstacle(o, dt);
-      if (o.dist >= PLAYER_DISTANCE) {
-        run.back.splice(i, 1);
-        run.front.push(o);
-        if (collides(o)) {
-          gameOver();
-          return;
+    for (var i = S.rocks.length - 1; i >= 0; i--) {
+      var r = S.rocks[i];
+      var prevT = r.t;
+      r.t += dt / r.travel;
+      r.spin += r.spinV * dt;
+      if (!r.judged && prevT < 1 && r.t >= 1) {
+        r.judged = true;
+        var d = angDiff(r.angle, S.angle), half = ROCK_TYPES[r.type].half + 7;
+        if (d < half) { hitRock(r); if (S.over) return; }
+        else if (d < half + 13 && S.invuln <= 0) {
+          S.near++;
+          var gained = addScore(15, 'Near miss!');
+          log('Near miss! That ' + r.type + ' shaved past ' + Math.round(d - half) + '° clear. +' + gained + '.');
+          beep(1200, 1800, 0.1, 'sine', 0.07);
         }
       }
+      if (r.t > 1.45) S.rocks.splice(i, 1);
     }
 
-    run.rotate += (run.clockwise ? 1 : -1) * run.speed * dt;
-    run.rotate = ((run.rotate % 360) + 360) % 360;
-
-    for (var j = run.front.length - 1; j >= 0; j--) {
-      updateObstacle(run.front[j], dt);
-      if (!run.front[j].alive) run.front.splice(j, 1);
+    for (var j = S.pickups.length - 1; j >= 0; j--) {
+      var p = S.pickups[j];
+      p.age += dt;
+      if (angDiff(p.angle, S.angle) < 7.5) {
+        if (p.kind === 'star') {
+          S.stars++;
+          addScore(25, '★ Star');
+          log('Star collected! +' + Math.round(25 * m.mult) + ' points (' + S.stars + ' so far).');
+          beep(1320, 1980, 0.14, 'sine', 0.09);
+        } else {
+          S.shield = true;
+          banner('◎ Shield fitted');
+          log('Shield fitted — it will absorb one rock hit.');
+          beep(660, 990, 0.2, 'triangle', 0.1);
+        }
+        S.pickups.splice(j, 1);
+      } else if (p.age > p.ttl) S.pickups.splice(j, 1);
     }
+    updateHud();
   }
 
-  // ---------------------------------------------------------------------------
-  // Drawing
-  // ---------------------------------------------------------------------------
-
-  function polygon(c, points) {
-    c.moveTo(points[0][0], points[0][1]);
-    drawLine(c, points.slice(1));
-    c.closePath();
+  function updateHud() {
+    els.score.textContent = String(Math.floor(S.score));
+    els.time.textContent = S.time.toFixed(1) + 's';
+    els.speed.textContent = Math.round(S.speed * 1.6) + ' km/h';
+    els.shield.textContent = S.shield ? '◎ on' : '—';
   }
 
-  // Title "NEON" in the original chrome style (block letters, 5 units tall).
-  var TITLE_X = -186;
-
-  function drawTitle() {
-    var c = ctx;
-    var gradient = c.createLinearGradient(0, 0, 0, 5);
-    colorStop(gradient, [
-      [0, '#251031'],
-      [0.2, '#7244cb'],
-      [0.4, '#b0b4fb'],
-      [0.5, '#fcfcfc'],
-      [0.51, '#040404'],
-      [0.7, '#720b81'],
-      [1, '#c9c0db']
-    ]);
-
-    var N = [[0, 5], [0, 0], [1.5, 0], [2.5, 2.2], [2.5, 0], [4, 0], [4, 5], [2.5, 5], [1.5, 2.8], [1.5, 5]];
-    var E = [
-      [5, 0], [8, 0], [8, 1.5], [7, 1.5], [7, 2], [8, 2], [8, 3.5], [7, 3.5], [7, 4],
-      [8, 4], [8, 5], [5, 5]
-    ];
-    var O = [[10, 0], [12, 0], [13, 1], [13, 4], [12, 5], [10, 5], [9, 4], [9, 1]];
-    var OHole = [[10.5, 1.5], [10.5, 3.5], [11.5, 3.5], [11.5, 1.5]];
-    var N2 = N.map(function (pt) { return [pt[0] + 14, pt[1]]; });
-
-    c.save();
-    c.translate(view.cx + TITLE_X, view.cy / 2);
-    c.scale(16, 16);
-    c.beginPath();
-    polygon(c, N);
-    polygon(c, E);
-    polygon(c, O);
-    polygon(c, OHole);
-    polygon(c, N2);
-    c.fillStyle = gradient;
-    c.fill('evenodd');
-    c.strokeStyle = '#000293';
-    c.lineWidth = 0.15;
-    c.stroke();
-    c.restore();
+  /* ---------- drawing ---------- */
+  function polar(angleDeg, radius) {
+    var a = angleDeg * Math.PI / 180;
+    return [CX + Math.cos(a) * radius, CY + Math.sin(a) * radius];
   }
-
-  // Subtitle "LOOP" in the original pink brush style (9 units tall).
-  function drawSubtitle() {
-    var c = ctx;
-    var gradient = c.createLinearGradient(0, 0, 0, 5);
-    colorStop(gradient, [
-      [0, '#fb6cfa'],
-      [1, '#f216f4']
-    ]);
-    c.save();
-    c.translate(view.cx + TITLE_X + 150, view.cy / 2 + 64);
-    c.scale(8, 8);
-    c.fillStyle = gradient;
-
-    function glyph(outer, hole, dx) {
-      c.beginPath();
-      polygon(c, outer.map(function (pt) { return [pt[0] + dx, pt[1]]; }));
-      if (hole) polygon(c, hole.map(function (pt) { return [pt[0] + dx, pt[1]]; }));
-      c.fill('evenodd');
+  function poly(x, y, radius, sides, rot) {
+    ctx.beginPath();
+    for (var i = 0; i < sides; i++) {
+      var a = rot + i * Math.PI * 2 / sides;
+      var px = x + Math.cos(a) * radius, py = y + Math.sin(a) * radius;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
-
-    var L = [[0, 1], [2, 0], [2, 7], [6, 6], [4, 9], [0, 8]];
-    var O = [[1, 1], [3, 0], [5, 1], [6, 5], [5, 8], [2, 9], [0, 7], [0, 2]];
-    var OHole = [[2, 3], [2, 7], [4, 6.5], [4, 3]];
-    var P = [[0, 1], [2, 0], [6, 1], [7, 3], [6, 5], [2, 6], [2, 9], [0, 8]];
-    var PHole = [[2, 2], [2, 4], [5, 3.4], [5, 2.3]];
-
-    glyph(L, null, 0);
-    glyph(O, OHole, 7);
-    glyph(O, OHole, 14);
-    glyph(P, PHole, 21);
-    // speed streak, like the one on the original logo
-    glyph([[9, 0], [10, 0], [30, 1], [10, 1]], null, 0);
-    c.restore();
+    ctx.closePath();
   }
-
-  // Text with the original pink label box. (x, y) is the baseline anchor;
-  // align: 'left' | 'center' | 'right'. Works in UI (CSS pixel) space.
-  function label(text, x, y, size, align, bg, color) {
-    ctx.font = size + 'px Arial, Helvetica, sans-serif';
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-    var w = ctx.measureText(text).width;
-    var pad = size * 0.2;
-    var left = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
-    if (bg) {
-      ctx.fillStyle = bg;
-      ctx.fillRect(left - pad, y - size, w + pad * 2, size * 1.28);
+  function star(x, y, radius, rot) {
+    ctx.beginPath();
+    for (var i = 0; i < 10; i++) {
+      var a = rot + i * Math.PI / 5, rr = i % 2 ? radius * 0.45 : radius;
+      var px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
-    ctx.fillStyle = color || '#fff';
-    ctx.fillText(text, left, y);
-  }
-
-  function prompt(action) {
-    var verb = inputMode === 'touch' ? 'TAP' : inputMode === 'mouse' ? 'CLICK' : 'PRESS SPACE';
-    return verb + ' TO ' + action;
-  }
-
-  function drawHud() {
-    var u = view.u;
-    var s = view.safe;
-    var size = Math.round(22 * u);
-    var top = s.t + 18 * u + size;
-    label('POINTS: ' + run.points, s.l + 20 * u, top, size, 'left', LABEL_BG);
-    label('SPEED: ' + run.speed, view.cssW - s.r - 20 * u, top, size, 'right', LABEL_BG);
-  }
-
-  function drawMenuUi() {
-    var u = view.u;
-    var cssCx = view.cssW / 2;
-    var cssCy = view.cssH / 2;
-    label(prompt('START'), cssCx, cssCy + 10 * u, Math.round(28 * u), 'center', LABEL_BG);
-    var small = Math.round(18 * u);
-    label('REVERSE DIRECTION TO DODGE THE ROCKS', cssCx, cssCy + 70 * u, small, 'center', null, 'rgba(255, 255, 255, .85)');
-    if (best > 0) {
-      label('BEST: ' + best, cssCx, cssCy + 108 * u, small, 'center', null, PINK);
-    }
-  }
-
-  function drawHint() {
-    if (run.time > 4) return;
-    var alpha = run.time < 3 ? 1 : 4 - run.time;
-    var u = view.u;
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    label(
-      (inputMode === 'touch' ? 'TAP' : inputMode === 'mouse' ? 'CLICK' : 'SPACE') + ' = REVERSE DIRECTION',
-      view.cssW / 2,
-      view.cssH - view.safe.b - 28 * u,
-      Math.round(20 * u),
-      'center',
-      'rgba(39, 17, 38, .75)'
-    );
-    ctx.restore();
-  }
-
-  function drawGameOver() {
-    var u = view.u;
-    var cx = view.cssW / 2;
-    var cy = view.cssH / 2;
-
-    ctx.fillStyle = 'rgba(0, 0, 0, .75)';
-    ctx.fillRect(0, 0, view.cssW, view.cssH);
-
-    label('GAME OVER', cx, cy - 100 * u, Math.round(48 * u), 'center', null, PINK);
-    label('BEST: ' + best, cx, cy - 20 * u, Math.round(32 * u), 'center');
-    label('SCORE: ' + run.points, cx, cy + 30 * u, Math.round(32 * u), 'center');
-    if (run.newBest) {
-      label('NEW BEST!', cx, cy + 72 * u, Math.round(22 * u), 'center', null, '#fa71b9');
-    }
-    var ready = clamp((clock - run.overAt - RESTART_DELAY + 0.3) / 0.3, 0, 1);
-    ctx.save();
-    ctx.globalAlpha = ready;
-    label(prompt('RESTART'), cx, cy + 140 * u, Math.round(28 * u), 'center', LABEL_BG);
-    ctx.restore();
-  }
-
-  function drawPaused() {
-    var u = view.u;
-    var cx = view.cssW / 2;
-    var cy = view.cssH / 2;
-    ctx.fillStyle = 'rgba(0, 0, 0, .6)';
-    ctx.fillRect(0, 0, view.cssW, view.cssH);
-    label('PAUSED', cx, cy - 30 * u, Math.round(48 * u), 'center', null, PINK);
-    label(prompt('RESUME'), cx, cy + 50 * u, Math.round(28 * u), 'center', LABEL_BG);
+    ctx.closePath();
   }
 
   function draw() {
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.drawImage(bgCanvas, 0, 0);
-
-    worldTransform(ctx);
-    if (state === 'menu') {
-      drawTitle();
-      drawSubtitle();
-    } else {
-      for (var i = 0; i < run.back.length; i++) drawObstacle(run.back[i]);
-      drawCar();
-      for (var j = 0; j < run.front.length; j++) drawObstacle(run.front[j]);
+    var light = document.documentElement.getAttribute('data-theme') === 'light';
+    ctx.save();
+    if (S.shake > 0.2) {
+      ctx.translate((Math.random() - 0.5) * S.shake, (Math.random() - 0.5) * S.shake);
+      S.shake *= 0.88;
     }
+    var g = ctx.createRadialGradient(CX, CY, 30, CX, CY, 520);
+    g.addColorStop(0, light ? '#3a1d6e' : '#2a1250');
+    g.addColorStop(0.55, light ? '#241447' : '#160b2e');
+    g.addColorStop(1, light ? '#180b33' : '#0b0518');
+    ctx.fillStyle = g;
+    ctx.fillRect(-20, -20, W + 40, H + 40);
 
-    uiTransform(ctx);
-    if (run.flash > 0) {
-      ctx.fillStyle = 'rgba(250, 113, 185, ' + run.flash * 0.6 + ')';
-      ctx.fillRect(0, 0, view.cssW, view.cssH);
+    /* tunnel rings rushing outward + spokes */
+    var i, rr;
+    for (i = 0; i < 9; i++) {
+      var f = ((i / 9) + S.phase) % 1;
+      rr = 14 + Math.pow(f, 1.7) * 330;
+      ctx.beginPath();
+      ctx.arc(CX, CY, rr, 0, Math.PI * 2);
+      ctx.strokeStyle = i % 2 ? 'rgba(124,92,252,' + (0.05 + f * 0.22) + ')' : 'rgba(46,230,200,' + (0.04 + f * 0.16) + ')';
+      ctx.lineWidth = 1 + f * 3;
+      ctx.stroke();
     }
-    if (state === 'menu') {
-      drawMenuUi();
-    } else {
-      drawHud();
-      if (state === 'play') drawHint();
-      if (state === 'over') drawGameOver();
+    ctx.strokeStyle = 'rgba(255,94,168,0.13)';
+    ctx.lineWidth = 2;
+    for (i = 0; i < 12; i++) {
+      var a = (i * 30 + (reduced ? 0 : S.phase * 14)) * Math.PI / 180;
+      ctx.beginPath();
+      ctx.moveTo(CX + Math.cos(a) * 26, CY + Math.sin(a) * 26);
+      ctx.lineTo(CX + Math.cos(a) * 345, CY + Math.sin(a) * 345);
+      ctx.stroke();
     }
-    if (paused) drawPaused();
-  }
+    /* core */
+    var cg = ctx.createRadialGradient(CX, CY, 2, CX, CY, 30);
+    cg.addColorStop(0, '#ffffff'); cg.addColorStop(0.4, '#ffe45e'); cg.addColorStop(1, 'rgba(255,94,168,0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath(); ctx.arc(CX, CY, 30, 0, Math.PI * 2); ctx.fill();
 
-  // ---------------------------------------------------------------------------
-  // Loop
-  // ---------------------------------------------------------------------------
+    /* the ring track */
+    ctx.beginPath(); ctx.arc(CX, CY, RING + 17, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(124,92,252,0.55)'; ctx.lineWidth = 3; ctx.stroke();
+    ctx.beginPath(); ctx.arc(CX, CY, RING - 17, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(46,230,200,0.5)'; ctx.stroke();
+    ctx.beginPath(); ctx.arc(CX, CY, RING, 0, Math.PI * 2);
+    ctx.strokeStyle = '#ff5ea8'; ctx.lineWidth = 5;
+    ctx.shadowColor = '#ff5ea8'; ctx.shadowBlur = reduced ? 0 : 16;
+    ctx.stroke(); ctx.shadowBlur = 0;
+    /* dashes showing travel direction */
+    ctx.save();
+    ctx.setLineDash([4, 26]);
+    ctx.lineDashOffset = reduced ? 0 : -S.time * S.speed * 0.9 * S.dir;
+    ctx.beginPath(); ctx.arc(CX, CY, RING, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.restore();
 
-  var lastTime = performance.now();
+    /* crossing chevrons for incoming rocks */
+    S.rocks.forEach(function (r) {
+      if (r.t >= 1) return;
+      var p = polar(r.angle, RING + 30);
+      var urgency = r.t;
+      ctx.save();
+      ctx.translate(p[0], p[1]);
+      ctx.rotate((r.angle + 90) * Math.PI / 180);
+      var s = 7 + urgency * 9;
+      ctx.beginPath();
+      ctx.moveTo(-s, -s * 0.7); ctx.lineTo(0, s * 0.8); ctx.lineTo(s, -s * 0.7);
+      ctx.strokeStyle = urgency > 0.72 ? '#ffe45e' : 'rgba(255,255,255,0.8)';
+      ctx.lineWidth = 3.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.stroke();
+      ctx.restore();
+      /* faint guide line from core */
+      var q = polar(r.angle, RING);
+      ctx.beginPath(); ctx.moveTo(CX, CY); ctx.lineTo(q[0], q[1]);
+      ctx.strokeStyle = 'rgba(255,255,255,' + (0.04 + urgency * 0.1) + ')';
+      ctx.lineWidth = 1.5; ctx.stroke();
+    });
 
-  function loop(now) {
-    var dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
-    lastTime = now;
-    if (!paused) clock += dt;
-    update(dt);
-    draw();
-    requestAnimationFrame(loop);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Input
-  // ---------------------------------------------------------------------------
-
-  canvas.addEventListener('pointerdown', function (e) {
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    e.preventDefault();
-    inputMode = e.pointerType === 'mouse' ? 'mouse' : 'touch';
-    press();
-  });
-
-  document.addEventListener('keydown', function (e) {
-    if (e.code === 'Space' || e.key === ' ' || e.code === 'Enter' || e.code === 'NumpadEnter') {
-      e.preventDefault();
-      if (e.repeat) return;
-      inputMode = 'key';
-      press();
-    } else if (e.code === 'Escape' || e.code === 'KeyP') {
-      if (state === 'play') {
-        inputMode = 'key';
-        paused = !paused;
+    /* pickups on the ring */
+    S.pickups.forEach(function (p) {
+      var pos = polar(p.angle, RING);
+      var blink = p.ttl - p.age < 2 && Math.floor(p.age * 6) % 2 === 0;
+      ctx.save();
+      ctx.globalAlpha = blink ? 0.35 : 1;
+      if (p.kind === 'star') {
+        star(pos[0], pos[1], 15, -Math.PI / 2 + (reduced ? 0 : S.time * 1.6));
+        ctx.fillStyle = '#ffe45e'; ctx.fill();
+        ctx.strokeStyle = '#8a6d00'; ctx.lineWidth = 2; ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(pos[0], pos[1], 14, 0, Math.PI * 2);
+        ctx.strokeStyle = '#2ee6c8'; ctx.lineWidth = 4; ctx.stroke();
+        ctx.beginPath(); ctx.arc(pos[0], pos[1], 5, 0, Math.PI * 2);
+        ctx.fillStyle = '#2ee6c8'; ctx.fill();
       }
+      ctx.restore();
+    });
+
+    /* rocks */
+    S.rocks.forEach(function (r) {
+      var radius = Math.pow(Math.min(r.t, 1.45), 1.55) * RING;
+      var pos = polar(r.angle, radius);
+      var size = 5 + Math.pow(Math.min(r.t, 1.3), 1.4) * (r.type === 'boulder' ? 34 : r.type === 'shard' ? 22 : 27);
+      var alpha = r.t > 1 ? Math.max(0, 1 - (r.t - 1) / 0.45) : 1;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      poly(pos[0], pos[1], size, ROCK_TYPES[r.type].sides, r.spin * Math.PI / 180);
+      ctx.fillStyle = ROCK_TYPES[r.type].color; ctx.fill();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5; ctx.stroke();
+      poly(pos[0], pos[1], size * 0.45, ROCK_TYPES[r.type].sides, -r.spin * Math.PI / 180);
+      ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();
+      ctx.restore();
+    });
+
+    /* car trail */
+    if (!reduced) {
+      ctx.beginPath();
+      ctx.arc(CX, CY, RING, (S.angle - S.dir * 34) * Math.PI / 180, S.angle * Math.PI / 180, S.dir < 0);
+      ctx.strokeStyle = 'rgba(255,228,94,0.5)'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.stroke();
     }
-  });
+    /* car, nose pointing along travel */
+    var car = polar(S.angle, RING);
+    ctx.save();
+    ctx.translate(car[0], car[1]);
+    ctx.rotate((S.angle + (S.dir > 0 ? 90 : -90)) * Math.PI / 180);
+    if (S.invuln > 0 && Math.floor(S.time * 12) % 2 === 0) ctx.globalAlpha = 0.45;
+    if (S.shield) {
+      ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2);
+      ctx.strokeStyle = 'rgba(46,230,200,0.9)'; ctx.lineWidth = 3;
+      ctx.setLineDash([7, 6]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    ctx.fillStyle = '#ffe45e';
+    ctx.beginPath();
+    ctx.moveTo(24, 0); ctx.lineTo(10, -11); ctx.lineTo(-16, -12); ctx.lineTo(-21, 0); ctx.lineTo(-16, 12); ctx.lineTo(10, 11);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#7a5200'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.fillStyle = '#2a1250';
+    ctx.beginPath(); ctx.ellipse(2, 0, 10, 7, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#ff5ea8';
+    ctx.fillRect(-22, -13, 6, 26);
+    ctx.fillStyle = '#1b1b26';
+    [[13, -12], [13, 12], [-13, -12], [-13, 12]].forEach(function (w) {
+      ctx.beginPath(); ctx.arc(w[0], w[1], 4.6, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.restore();
 
-  canvas.addEventListener('contextmenu', function (e) {
-    e.preventDefault();
-  });
+    if (S.flash > 0) {
+      ctx.fillStyle = 'rgba(255,80,80,' + Math.min(0.4, S.flash) + ')';
+      ctx.fillRect(-20, -20, W + 40, H + 40);
+    }
+    ctx.restore();
+  }
 
+  /* ---------- loop ---------- */
+  var lastTs = null, acc = 0;
+  function frame(ts) {
+    requestAnimationFrame(frame);
+    if (lastTs === null) lastTs = ts;
+    var dt = Math.min(0.1, (ts - lastTs) / 1000);
+    lastTs = ts;
+    if (S.running && !S.paused && !S.over) {
+      acc += dt;
+      while (acc >= STEP) { step(STEP); acc -= STEP; if (S.over) break; }
+    }
+    if (!els.play.classList.contains('hidden')) draw();
+  }
+  requestAnimationFrame(frame);
+
+  /* ---------- flow ---------- */
+  function setMode(m) {
+    mode = m; store('mode', m);
+    document.querySelectorAll('.pp-seg button').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.dataset.mode === m ? 'true' : 'false');
+    });
+    updateRecord();
+  }
+  function updateRecord() {
+    var parts = Object.keys(MODES).map(function (k) {
+      return MODES[k].label + ' best ' + best(k);
+    });
+    els.record.textContent = parts.join(' · ');
+  }
+  function startRun() {
+    S = freshState();
+    S.running = true;
+    els.start.classList.add('hidden');
+    els.overlay.classList.add('hidden');
+    els.play.classList.remove('hidden');
+    updateHud();
+    log(MODES[mode].label + ' loop started' + (S.shield ? ' with shield fitted' : '') +
+      '. Tap, click or press Space to reverse — every flip adds speed.');
+    banner('Loop!');
+    beep(660, 990, 0.15, 'triangle', 0.09);
+    draw();
+  }
+  function pauseToggle(force) {
+    if (!S.running || S.over) return;
+    S.paused = force !== undefined ? force : !S.paused;
+    if (S.paused) {
+      els.ovTitle.textContent = MODES[mode].label;
+      els.ovName.textContent = 'Paused';
+      els.ovText.textContent = 'The tunnel holds its breath at ' + Math.floor(S.score) +
+        ' points and ' + Math.round(S.speed * 1.6) + ' km/h.';
+      els.ovStats.innerHTML = '<dt>Score</dt><dd>' + Math.floor(S.score) + '</dd>' +
+        '<dt>Survived</dt><dd>' + S.time.toFixed(1) + 's</dd>' +
+        '<dt>Flips</dt><dd>' + S.flips + '</dd>';
+      els.ovMain.textContent = 'Resume';
+      els.overlay.classList.remove('hidden');
+      els.ovMain.focus();
+    } else {
+      els.overlay.classList.add('hidden');
+      log('Back in the loop!');
+    }
+  }
+  function toMenu() {
+    S = freshState();
+    els.overlay.classList.add('hidden');
+    els.play.classList.add('hidden');
+    els.start.classList.remove('hidden');
+    updateRecord();
+  }
+  function setMuted(v) {
+    muted = v; store('muted', v ? '1' : '0');
+    els.btnSound.setAttribute('aria-pressed', v ? 'false' : 'true');
+    els.btnSound.setAttribute('aria-label', v ? 'Sound off' : 'Sound on');
+    els.btnSound.style.opacity = v ? '0.45' : '1';
+  }
+
+  document.querySelectorAll('.pp-seg button').forEach(function (b) {
+    b.addEventListener('click', function () { setMode(b.dataset.mode); b.blur(); });
+  });
+  els.btnPlay.addEventListener('click', function () { startRun(); els.btnPlay.blur(); });
+  els.ovMain.addEventListener('click', function () {
+    if (S.paused) pauseToggle(false); else startRun();
+    els.ovMain.blur();
+  });
+  els.ovMenu.addEventListener('click', function () { toMenu(); els.ovMenu.blur(); });
+  els.btnPause.addEventListener('click', function (e) { e.stopPropagation(); pauseToggle(); els.btnPause.blur(); });
+  els.btnSound.addEventListener('click', function (e) { e.stopPropagation(); setMuted(!muted); els.btnSound.blur(); });
+  canvas.addEventListener('pointerdown', function (e) { e.preventDefault(); flip(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.repeat) return;
+    var k = e.key;
+    if (k === ' ' || k === 'Enter') {
+      if (!els.play.classList.contains('hidden') && S.running && !S.paused) { e.preventDefault(); flip(); }
+    } else if (k === 'Escape' || k === 'p' || k === 'P') {
+      if (S.running) { e.preventDefault(); pauseToggle(); }
+    } else if (k === 'm' || k === 'M') setMuted(!muted);
+  });
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden && state === 'play') paused = true;
-    lastTime = performance.now();
+    if (document.hidden && S.running && !S.paused && !S.over) pauseToggle(true);
   });
+  window.addEventListener('pewplay-theme', draw);
 
-  window.addEventListener('blur', function () {
-    if (state === 'play') paused = true;
-  });
+  setMode(mode);
+  setMuted(muted);
+  updateHud();
 
-  window.addEventListener('resize', resize);
-  window.addEventListener('orientationchange', resize);
-  if (window.visualViewport) window.visualViewport.addEventListener('resize', resize);
-
-  // Debug/testing hook (read-only snapshot of the current state).
-  window.neonLoop = {
-    get state() { return state; },
-    get run() { return run; },
-    get view() { return view; }
+  /* hooks for screenshots and headless tests */
+  window.NeonLoop = {
+    arrange: function (kind) {
+      if (kind === 'gentle') setMode('gentle');
+      else if (kind === 'overdrive') setMode('overdrive');
+      else setMode('classic');
+      startRun();
+      S.angle = -90; S.dir = 1; S.time = 14; S.score = 320; S.flips = 4;
+      S.speed = MODES[mode].speed0 + 4 * MODES[mode].accel;
+      S.rocks = [];
+      spawnRock(-38, 'crystal', 0.62);
+      spawnRock(52, 'shard', 0.4);
+      spawnRock(168, 'boulder', 0.78);
+      spawnRock(238, 'crystal', 0.22);
+      S.pickups = [];
+      spawnPickup('star', -128);
+      spawnPickup('shield', 96);
+      if (kind === 'gentle') S.shield = true;
+      S.spawnIn = 99; S.starIn = 99; S.shieldIn = 99;
+      updateHud(); draw();
+      if (kind === 'over') { S.score = 1240; gameOver(S.rocks[0]); }
+      return this.state();
+    },
+    state: function () {
+      return {
+        mode: mode, running: S.running, paused: S.paused, over: S.over,
+        score: Math.floor(S.score), time: +S.time.toFixed(2), speed: +S.speed.toFixed(1),
+        dir: S.dir, angle: +S.angle.toFixed(1), flips: S.flips,
+        rocks: S.rocks.length, pickups: S.pickups.length,
+        shield: S.shield, near: S.near, stars: S.stars, best: best(mode)
+      };
+    },
+    flip: flip,
+    start: startRun,
+    pause: function () { pauseToggle(); },
+    spawnRock: function (angle, type, t) { spawnRock(angle, type, t); },
+    spawnPickup: function (kind, angle) { spawnPickup(kind, angle); },
+    setCar: function (angle, dir) { S.angle = angle; if (dir) S.dir = dir; },
+    setShield: function (v) { S.shield = !!v; }
   };
-
-  resize();
-  requestAnimationFrame(function (t) {
-    lastTime = t;
-    loop(t);
-  });
 })();
