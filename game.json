@@ -1,21 +1,25 @@
 {
   "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
   "title": "Neon Loop",
-  "description": "Flip a comet-car around a glowing neon ring to dodge crystal rocks bursting from the tunnel core in this free one-button arcade game.",
-  "about": "Your little comet-car circles a glowing ring on its own, deep inside a neon tunnel. Crystal rocks burst out of the core and grow as they rush toward the ring, and your only control is flipping direction at exactly the right moment. A chevron on the ring marks where each rock will cross, so you can read the danger early and wait as long as you dare.\n\nEvery flip makes your car permanently faster, so panicking early makes the rest of the run harder. Shave past a rock for a near-miss bonus, sweep up stars for extra points, and grab the shield orb to survive one hit. Three rock shapes keep you honest: quick orange shards, red crystals and wide blue boulders.\n\nGentle mode slows the rocks and fits a shield from the start, Classic is the pure loop, and Overdrive speeds everything up for one and a half times the score. Your best run in each mode is saved for next time.",
-  "howToPlay": "Your car drives around the ring by itself. Press Space, click or tap to reverse its direction; every reversal adds speed. Rocks fly out of the centre and the chevron on the ring shows where each one will cross — if a rock crosses where your car is, the run ends unless your shield absorbs it. You score 10 points per second survived, +25 for each star and +15 for a near miss.",
+  "description": "Flip a yellow comet-car around a glowing magenta ring to dodge crystal rocks bursting from the tunnel core in this free one-button arcade game.",
+  "about": "Your little yellow comet-car circles a glowing magenta ring on its own, deep inside a plum-and-teal neon tunnel that fills the whole screen. Crystal rocks burst out of the core and grow as they rush toward the ring, and your only control is flipping direction at exactly the right moment. A chevron on the ring marks where each rock will cross, so you can read the danger early and wait as long as you dare. Your score sits big at the top centre with time and speed under it, and the mode and shield plate sits at the top left.\n\nEvery flip makes your car permanently faster, so panicking early makes the rest of the run harder. Shave past a rock for a near-miss bonus, sweep up stars for extra points, and grab the shield orb to survive one hit. Three rock shapes keep you honest: quick orange shards, red crystals and wide blue boulders.\n\nGentle mode slows the rocks and fits a shield from the start, Classic is the pure loop, and Overdrive speeds everything up for one and a half times the score — pick a card in the menu to start. Your best run in each mode is saved for next time, and the red button at the top right toggles fullscreen from inside the game, menu included.",
+  "howToPlay": "Your car drives around the ring by itself. Tap anywhere, click or press Space to reverse its direction; every reversal adds speed. Rocks fly out of the centre and the chevron ▼ on the ring shows where each one will cross — if a rock crosses where your car is, the run ends unless your shield absorbs it. You score 10 points per second survived, +25 for each star and +15 for a near miss.",
   "controls": [
+    {
+      "input": "Tap anywhere / Click",
+      "action": "Reverse direction"
+    },
     {
       "input": "Space / Enter",
       "action": "Reverse direction"
     },
     {
-      "input": "Click / Tap",
-      "action": "Reverse direction"
+      "input": "Red button, top right",
+      "action": "Fullscreen on/off (also in the menu)"
     },
     {
       "input": "Esc / P",
-      "action": "Pause or resume"
+      "action": "Pause or resume (in fullscreen, Esc leaves fullscreen)"
     },
     {
       "input": "M",
@@ -27,7 +31,7 @@
     "Only flip when a rock is really heading your way, because every reversal makes your car faster.",
     "Orange shards arrive sooner than they look; wide blue boulders need a bigger gap.",
     "A near miss is worth +15, so a late, brave flip can pay — if your nerve holds.",
-    "Grab the shield orb whenever it appears; it turns one fatal mistake into a scare."
+    "Grab the shield orb whenever it appears; it turns one fatal mistake into a scare. The shield plate top-left shows whether you are covered."
   ],
   "faq": [
     {
@@ -36,7 +40,7 @@
     },
     {
       "question": "Can I play Neon Loop on my phone or tablet?",
-      "answer": "Yes, just tap anywhere on the ring to reverse direction; the tunnel adapts to portrait and landscape."
+      "answer": "Yes, just tap anywhere to reverse direction; there are no buttons to aim for, and the tunnel adapts to portrait and landscape."
     },
     {
       "question": "Why does my car keep getting faster?",
@@ -44,7 +48,11 @@
     },
     {
       "question": "What is the difference between the modes?",
-      "answer": "Gentle slows the rocks and starts you with a shield, Classic is the standard loop, and Overdrive makes everything faster while multiplying your score by 1.5."
+      "answer": "Gentle slows the rocks and starts you with a shield, Classic is the standard loop, and Overdrive makes everything faster while multiplying your score by 1.5. Pick a card in the menu to start that mode."
+    },
+    {
+      "question": "How do I play fullscreen?",
+      "answer": "Tap the red button at the top right, in the menu or mid-run. Press Esc or tap it again to leave fullscreen."
     }
   ],
   "category": "Arcade",

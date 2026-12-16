@@ -1,9 +1,26 @@
 /* Neon Loop — PewPlay original. One-button ring dodger written from scratch:
-   graphics and sounds are generated in code, no external assets or network. */
+   graphics and sounds are generated in code, no external assets or network.
+   Rifacimento profondo (lotto 10): tunnel a tutto schermo zero barre,
+   modalità+scudo alto sinistra, punteggio grande alto centro, fullscreen
+   rosso alto destra anche in menu, tre card modalità crema su prugna,
+   tap ovunque per invertire (niente pulsanti touch). Fisica invariata. */
 (function () {
   'use strict';
 
   var W = 960, H = 600, CX = W / 2, CY = H / 2 + 6, RING = 228;
+  function resize() {
+    var dpr = Math.min(2, window.devicePixelRatio || 1);
+    W = window.innerWidth; H = window.innerHeight;
+    canvas.width = Math.round(W * dpr);
+    canvas.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var top = W <= 640 ? 250 : H <= 520 ? 96 : 122;
+    var bottom = H <= 520 ? 40 : 56;
+    var availH = Math.max(160, H - top - bottom);
+    RING = Math.max(70, Math.min(W * 0.44, availH / 2 - 30));
+    CX = W / 2;
+    CY = top + availH / 2;
+  }
   var STEP = 1 / 120;
   var MODES = {
     gentle:    { label: 'Gentle',        speed0: 52, accel: 2.2, rockTime: 2.6,  spawn: 1.25, mult: 1,   shield: true },
@@ -19,11 +36,14 @@
   function $(id) { return document.getElementById(id); }
   var canvas = $('game'), ctx = canvas.getContext('2d');
   var els = {
-    play: $('play'), start: $('start'), overlay: $('overlay'), banner: $('banner'),
+    hudMode: $('hud-mode'), scoreboard: $('scoreboard'), hint: $('hint'),
+    start: $('start'), overlay: $('overlay'), banner: $('banner'),
     score: $('stat-score'), time: $('stat-time'), speed: $('stat-speed'), shield: $('stat-shield'),
+    flips: $('stat-flips'), modeName: $('hud-mode-name'), modeSub: $('hud-mode-sub'),
     log: $('log'), record: $('record'),
     ovTitle: $('ov-title'), ovName: $('ov-name'), ovText: $('ov-text'), ovStats: $('ov-stats'),
-    ovMain: $('ov-main'), ovMenu: $('ov-menu'), btnPlay: $('btn-play'), btnPause: $('btn-pause'), btnSound: $('btn-sound')
+    ovMain: $('ov-main'), ovMenu: $('ov-menu'), btnPause: $('btn-pause'), btnSound: $('btn-sound'),
+    btnFs: $('btn-fullscreen')
   };
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -136,7 +156,7 @@
       banner('◎ Shield saved you!');
       log('Your shield shattered on a ' + rock.type + ' — you are still looping, briefly untouchable.');
       beep(980, 240, 0.3, 'square', 0.08);
-      return;
+      return true; // rocks array filtered: caller must stop iterating it
     }
     gameOver(rock);
   }
@@ -197,7 +217,7 @@
       if (!r.judged && prevT < 1 && r.t >= 1) {
         r.judged = true;
         var d = angDiff(r.angle, S.angle), half = ROCK_TYPES[r.type].half + 7;
-        if (d < half) { hitRock(r); if (S.over) return; }
+        if (d < half) { if (hitRock(r) || S.over) return; }
         else if (d < half + 13 && S.invuln <= 0) {
           S.near++;
           var gained = addScore(15, 'Near miss!');
@@ -233,7 +253,9 @@
     els.score.textContent = String(Math.floor(S.score));
     els.time.textContent = S.time.toFixed(1) + 's';
     els.speed.textContent = Math.round(S.speed * 1.6) + ' km/h';
-    els.shield.textContent = S.shield ? '◎ on' : '—';
+    els.shield.textContent = S.shield ? '◎ on' : '— none';
+    els.shield.classList.toggle('on', !!S.shield);
+    els.flips.textContent = S.flips;
   }
 
   /* ---------- drawing ---------- */
@@ -262,12 +284,13 @@
 
   function draw() {
     var light = document.documentElement.getAttribute('data-theme') === 'light';
+    var U = RING / 228; // unità di scena: tutto scala con l'anello
     ctx.save();
     if (S.shake > 0.2) {
       ctx.translate((Math.random() - 0.5) * S.shake, (Math.random() - 0.5) * S.shake);
       S.shake *= 0.88;
     }
-    var g = ctx.createRadialGradient(CX, CY, 30, CX, CY, 520);
+    var g = ctx.createRadialGradient(CX, CY, 30 * U, CX, CY, Math.max(W, H) * 0.72);
     g.addColorStop(0, light ? '#3a1d6e' : '#2a1250');
     g.addColorStop(0.55, light ? '#241447' : '#160b2e');
     g.addColorStop(1, light ? '#180b33' : '#0b0518');
@@ -278,11 +301,11 @@
     var i, rr;
     for (i = 0; i < 9; i++) {
       var f = ((i / 9) + S.phase) % 1;
-      rr = 14 + Math.pow(f, 1.7) * 330;
+      rr = 14 * U + Math.pow(f, 1.7) * RING * 1.5;
       ctx.beginPath();
       ctx.arc(CX, CY, rr, 0, Math.PI * 2);
-      ctx.strokeStyle = i % 2 ? 'rgba(124,92,252,' + (0.05 + f * 0.22) + ')' : 'rgba(46,230,200,' + (0.04 + f * 0.16) + ')';
-      ctx.lineWidth = 1 + f * 3;
+      ctx.strokeStyle = i % 2 ? 'rgba(255,94,168,' + (0.05 + f * 0.22) + ')' : 'rgba(46,230,200,' + (0.04 + f * 0.16) + ')';
+      ctx.lineWidth = (1 + f * 3) * Math.max(0.6, U);
       ctx.stroke();
     }
     ctx.strokeStyle = 'rgba(255,94,168,0.13)';
@@ -290,46 +313,46 @@
     for (i = 0; i < 12; i++) {
       var a = (i * 30 + (reduced ? 0 : S.phase * 14)) * Math.PI / 180;
       ctx.beginPath();
-      ctx.moveTo(CX + Math.cos(a) * 26, CY + Math.sin(a) * 26);
-      ctx.lineTo(CX + Math.cos(a) * 345, CY + Math.sin(a) * 345);
+      ctx.moveTo(CX + Math.cos(a) * 26 * U, CY + Math.sin(a) * 26 * U);
+      ctx.lineTo(CX + Math.cos(a) * RING * 1.55, CY + Math.sin(a) * RING * 1.55);
       ctx.stroke();
     }
     /* core */
-    var cg = ctx.createRadialGradient(CX, CY, 2, CX, CY, 30);
+    var cg = ctx.createRadialGradient(CX, CY, 2, CX, CY, 32 * U);
     cg.addColorStop(0, '#ffffff'); cg.addColorStop(0.4, '#ffe45e'); cg.addColorStop(1, 'rgba(255,94,168,0)');
     ctx.fillStyle = cg;
-    ctx.beginPath(); ctx.arc(CX, CY, 30, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(CX, CY, 32 * U, 0, Math.PI * 2); ctx.fill();
 
     /* the ring track */
-    ctx.beginPath(); ctx.arc(CX, CY, RING + 17, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(124,92,252,0.55)'; ctx.lineWidth = 3; ctx.stroke();
-    ctx.beginPath(); ctx.arc(CX, CY, RING - 17, 0, Math.PI * 2);
+    ctx.beginPath(); ctx.arc(CX, CY, RING + 17 * U, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(46,230,200,0.4)'; ctx.lineWidth = 3 * Math.max(0.6, U); ctx.stroke();
+    ctx.beginPath(); ctx.arc(CX, CY, RING - 17 * U, 0, Math.PI * 2);
     ctx.strokeStyle = 'rgba(46,230,200,0.5)'; ctx.stroke();
     ctx.beginPath(); ctx.arc(CX, CY, RING, 0, Math.PI * 2);
-    ctx.strokeStyle = '#ff5ea8'; ctx.lineWidth = 5;
-    ctx.shadowColor = '#ff5ea8'; ctx.shadowBlur = reduced ? 0 : 16;
+    ctx.strokeStyle = '#ff5ea8'; ctx.lineWidth = 5 * Math.max(0.7, U);
+    ctx.shadowColor = '#ff5ea8'; ctx.shadowBlur = reduced ? 0 : 16 * U;
     ctx.stroke(); ctx.shadowBlur = 0;
     /* dashes showing travel direction */
     ctx.save();
-    ctx.setLineDash([4, 26]);
+    ctx.setLineDash([4 * U, 26 * U]);
     ctx.lineDashOffset = reduced ? 0 : -S.time * S.speed * 0.9 * S.dir;
     ctx.beginPath(); ctx.arc(CX, CY, RING, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)'; ctx.lineWidth = 2 * Math.max(0.6, U); ctx.stroke();
     ctx.restore();
 
     /* crossing chevrons for incoming rocks */
     S.rocks.forEach(function (r) {
       if (r.t >= 1) return;
-      var p = polar(r.angle, RING + 30);
+      var p = polar(r.angle, RING + 31 * U);
       var urgency = r.t;
       ctx.save();
       ctx.translate(p[0], p[1]);
       ctx.rotate((r.angle + 90) * Math.PI / 180);
-      var s = 7 + urgency * 9;
+      var s = (7 + urgency * 9) * Math.max(0.65, U);
       ctx.beginPath();
       ctx.moveTo(-s, -s * 0.7); ctx.lineTo(0, s * 0.8); ctx.lineTo(s, -s * 0.7);
       ctx.strokeStyle = urgency > 0.72 ? '#ffe45e' : 'rgba(255,255,255,0.8)';
-      ctx.lineWidth = 3.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.lineWidth = 3.5 * Math.max(0.65, U); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.stroke();
       ctx.restore();
       /* faint guide line from core */
@@ -346,13 +369,13 @@
       ctx.save();
       ctx.globalAlpha = blink ? 0.35 : 1;
       if (p.kind === 'star') {
-        star(pos[0], pos[1], 15, -Math.PI / 2 + (reduced ? 0 : S.time * 1.6));
+        star(pos[0], pos[1], 15 * Math.max(0.7, U), -Math.PI / 2 + (reduced ? 0 : S.time * 1.6));
         ctx.fillStyle = '#ffe45e'; ctx.fill();
         ctx.strokeStyle = '#8a6d00'; ctx.lineWidth = 2; ctx.stroke();
       } else {
-        ctx.beginPath(); ctx.arc(pos[0], pos[1], 14, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc(pos[0], pos[1], 14 * Math.max(0.7, U), 0, Math.PI * 2);
         ctx.strokeStyle = '#2ee6c8'; ctx.lineWidth = 4; ctx.stroke();
-        ctx.beginPath(); ctx.arc(pos[0], pos[1], 5, 0, Math.PI * 2);
+        ctx.beginPath(); ctx.arc(pos[0], pos[1], 5 * Math.max(0.7, U), 0, Math.PI * 2);
         ctx.fillStyle = '#2ee6c8'; ctx.fill();
       }
       ctx.restore();
@@ -362,13 +385,13 @@
     S.rocks.forEach(function (r) {
       var radius = Math.pow(Math.min(r.t, 1.45), 1.55) * RING;
       var pos = polar(r.angle, radius);
-      var size = 5 + Math.pow(Math.min(r.t, 1.3), 1.4) * (r.type === 'boulder' ? 34 : r.type === 'shard' ? 22 : 27);
+      var size = (5 + Math.pow(Math.min(r.t, 1.3), 1.4) * (r.type === 'boulder' ? 34 : r.type === 'shard' ? 22 : 27)) * Math.max(0.65, U);
       var alpha = r.t > 1 ? Math.max(0, 1 - (r.t - 1) / 0.45) : 1;
       ctx.save();
       ctx.globalAlpha = alpha;
       poly(pos[0], pos[1], size, ROCK_TYPES[r.type].sides, r.spin * Math.PI / 180);
       ctx.fillStyle = ROCK_TYPES[r.type].color; ctx.fill();
-      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5; ctx.stroke();
+      ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2.5 * Math.max(0.6, U); ctx.stroke();
       poly(pos[0], pos[1], size * 0.45, ROCK_TYPES[r.type].sides, -r.spin * Math.PI / 180);
       ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();
       ctx.restore();
@@ -378,13 +401,14 @@
     if (!reduced) {
       ctx.beginPath();
       ctx.arc(CX, CY, RING, (S.angle - S.dir * 34) * Math.PI / 180, S.angle * Math.PI / 180, S.dir < 0);
-      ctx.strokeStyle = 'rgba(255,228,94,0.5)'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.strokeStyle = 'rgba(255,228,94,0.5)'; ctx.lineWidth = 7 * Math.max(0.65, U); ctx.lineCap = 'round'; ctx.stroke();
     }
     /* car, nose pointing along travel */
     var car = polar(S.angle, RING);
     ctx.save();
     ctx.translate(car[0], car[1]);
     ctx.rotate((S.angle + (S.dir > 0 ? 90 : -90)) * Math.PI / 180);
+    ctx.scale(Math.max(0.68, U), Math.max(0.68, U));
     if (S.invuln > 0 && Math.floor(S.time * 12) % 2 === 0) ctx.globalAlpha = 0.45;
     if (S.shield) {
       ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2);
@@ -424,15 +448,15 @@
       acc += dt;
       while (acc >= STEP) { step(STEP); acc -= STEP; if (S.over) break; }
     }
-    if (!els.play.classList.contains('hidden')) draw();
+    if (!els.hudMode.classList.contains('hidden')) draw();
   }
   requestAnimationFrame(frame);
 
   /* ---------- flow ---------- */
   function setMode(m) {
     mode = m; store('mode', m);
-    document.querySelectorAll('.pp-seg button').forEach(function (b) {
-      b.setAttribute('aria-pressed', b.dataset.mode === m ? 'true' : 'false');
+    document.querySelectorAll('.pp-mode[data-card]').forEach(function (c) {
+      c.classList.toggle('selected', c.dataset.card === m);
     });
     updateRecord();
   }
@@ -441,13 +465,24 @@
       return MODES[k].label + ' best ' + best(k);
     });
     els.record.textContent = parts.join(' · ');
+    document.querySelectorAll('[data-start-mode]').forEach(function (b) {
+      var m = b.dataset.startMode, bb = best(m);
+      b.textContent = 'Start ' + MODES[m].label.replace(' ×1.5', '') + (bb ? ' · best ' + bb : '');
+    });
   }
   function startRun() {
     S = freshState();
     S.running = true;
     els.start.classList.add('hidden');
     els.overlay.classList.add('hidden');
-    els.play.classList.remove('hidden');
+    els.hudMode.classList.remove('hidden');
+    els.scoreboard.classList.remove('hidden');
+    els.hint.classList.remove('hidden');
+    els.btnPause.classList.remove('hidden');
+    els.modeName.textContent = MODES[mode].label;
+    els.modeSub.textContent = mode === 'gentle' ? 'slower rocks · shield fitted'
+      : mode === 'overdrive' ? 'faster everything · score ×1.5' : 'flip late, flip rarely';
+    resize();
     updateHud();
     log(MODES[mode].label + ' loop started' + (S.shield ? ' with shield fitted' : '') +
       '. Tap, click or press Space to reverse — every flip adds speed.');
@@ -477,7 +512,11 @@
   function toMenu() {
     S = freshState();
     els.overlay.classList.add('hidden');
-    els.play.classList.add('hidden');
+    els.hudMode.classList.add('hidden');
+    els.scoreboard.classList.add('hidden');
+    els.hint.classList.add('hidden');
+    els.banner.classList.add('hidden');
+    els.btnPause.classList.add('hidden');
     els.start.classList.remove('hidden');
     updateRecord();
   }
@@ -488,10 +527,9 @@
     els.btnSound.style.opacity = v ? '0.45' : '1';
   }
 
-  document.querySelectorAll('.pp-seg button').forEach(function (b) {
-    b.addEventListener('click', function () { setMode(b.dataset.mode); b.blur(); });
+  document.querySelectorAll('[data-start-mode]').forEach(function (b) {
+    b.addEventListener('click', function () { setMode(b.dataset.startMode); b.blur(); startRun(); });
   });
-  els.btnPlay.addEventListener('click', function () { startRun(); els.btnPlay.blur(); });
   els.ovMain.addEventListener('click', function () {
     if (S.paused) pauseToggle(false); else startRun();
     els.ovMain.blur();
@@ -499,13 +537,43 @@
   els.ovMenu.addEventListener('click', function () { toMenu(); els.ovMenu.blur(); });
   els.btnPause.addEventListener('click', function (e) { e.stopPropagation(); pauseToggle(); els.btnPause.blur(); });
   els.btnSound.addEventListener('click', function (e) { e.stopPropagation(); setMuted(!muted); els.btnSound.blur(); });
+  [els.btnFs, els.btnPause, els.btnSound].forEach(function (b) {
+    b.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+  });
+
+  /* fullscreen: red button inside the game, menu included.
+     Safari iPhone has no element fullscreen: button hidden.
+     If the request is refused (iframe) it hides itself. */
+  function fsElement() { return document.fullscreenElement || document.webkitFullscreenElement || null; }
+  function fsSupported() {
+    var el = document.documentElement;
+    return !!((document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+              (el.requestFullscreen || el.webkitRequestFullscreen));
+  }
+  function syncFs() { els.btnFs.setAttribute('aria-label', fsElement() ? 'Exit fullscreen' : 'Enter fullscreen'); }
+  if (!fsSupported()) els.btnFs.classList.add('hidden');
+  document.addEventListener('fullscreenchange', syncFs);
+  document.addEventListener('webkitfullscreenchange', syncFs);
+  els.btnFs.addEventListener('click', function () {
+    els.btnFs.blur();
+    try {
+      var pr;
+      if (fsElement()) pr = document.exitFullscreen ? document.exitFullscreen() : document.webkitExitFullscreen();
+      else {
+        var el = document.documentElement;
+        pr = el.requestFullscreen ? el.requestFullscreen() : el.webkitRequestFullscreen();
+      }
+      if (pr && pr.catch) pr.catch(function () { els.btnFs.classList.add('hidden'); });
+    } catch (err) { els.btnFs.classList.add('hidden'); }
+  });
   canvas.addEventListener('pointerdown', function (e) { e.preventDefault(); flip(); });
   document.addEventListener('keydown', function (e) {
     if (e.repeat) return;
     var k = e.key;
     if (k === ' ' || k === 'Enter') {
-      if (!els.play.classList.contains('hidden') && S.running && !S.paused) { e.preventDefault(); flip(); }
+      if (S.running && !S.paused && els.overlay.classList.contains('hidden')) { e.preventDefault(); flip(); }
     } else if (k === 'Escape' || k === 'p' || k === 'P') {
+      if (k === 'Escape' && fsElement()) return; // Esc leaves fullscreen, no pause
       if (S.running) { e.preventDefault(); pauseToggle(); }
     } else if (k === 'm' || k === 'M') setMuted(!muted);
   });
@@ -513,7 +581,9 @@
     if (document.hidden && S.running && !S.paused && !S.over) pauseToggle(true);
   });
   window.addEventListener('pewplay-theme', draw);
+  window.addEventListener('resize', function () { resize(); draw(); });
 
+  resize();
   setMode(mode);
   setMuted(muted);
   updateHud();
