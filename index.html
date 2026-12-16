@@ -3,58 +3,89 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#160b2e">
+  <meta name="theme-color" content="#1c0b33">
   <title>Neon Loop</title>
   <script src="ui/pewplay-theme.js"></script>
   <link rel="stylesheet" href="ui/pewplay-ui.css">
   <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="ui/pewplay-estetica.css">
 </head>
 <body>
+  <!-- Original PewPlay mark: yellow comet-car on a magenta ring. -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="i-loop" viewBox="0 0 100 100">
+        <rect width="100" height="100" rx="20" fill="#1c0b33"/>
+        <circle cx="50" cy="52" r="34" fill="none" stroke="#ff5ea8" stroke-width="5"/>
+        <circle cx="50" cy="52" r="24" fill="none" stroke="#2ee6c8" stroke-width="2.4" stroke-dasharray="5 4"/>
+        <circle cx="50" cy="52" r="4" fill="#ffe45e"/>
+        <path d="M50 6l7 11H43z" fill="#ffe45e"/>
+        <path d="M74 66l6 8-9 2z" fill="#ff6b5e"/>
+        <circle cx="22" cy="78" r="4.5" fill="none" stroke="#2ee6c8" stroke-width="2.6"/>
+      </symbol>
+    </defs>
+  </svg>
+
   <main id="app">
-    <section id="play" class="hidden" aria-label="Neon Loop game">
-      <header id="head">
-        <div class="stat"><span class="stat-label">Score</span><span id="stat-score" class="stat-value">0</span></div>
-        <div class="stat"><span class="stat-label">Time</span><span id="stat-time" class="stat-value">0.0s</span></div>
-        <div class="stat"><span class="stat-label">Speed</span><span id="stat-speed" class="stat-value">0</span></div>
-        <div class="stat"><span class="stat-label">Shield</span><span id="stat-shield" class="stat-value">—</span></div>
-        <div class="topbar">
-          <button id="btn-pause" class="pp-iconbtn" type="button" aria-label="Pause">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
-          </button>
-          <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
-          </button>
-        </div>
-      </header>
-      <div id="stage">
-        <canvas id="game" width="960" height="600" role="img" aria-label="A neon car circling a glowing ring. Crystal rocks fly out from the centre; tap to reverse direction and dodge them."></canvas>
-        <div id="banner" class="hidden" aria-hidden="true"></div>
-      </div>
-      <p id="log" aria-live="polite">Tap, click or press Space to reverse direction.</p>
-      <p id="hint"><strong>Space / click / tap</strong> reverses your car — but every reversal makes it faster. The chevron <strong>▼</strong> on the ring marks where each rock will cross. Grab <strong>★ stars</strong> (+25), shave rocks for <strong>near-miss +15</strong>, and pick up the <strong>◎ shield</strong> to survive one hit. <strong>Esc</strong> pauses, <strong>M</strong> sound.</p>
-    </section>
+    <canvas id="game" role="img" aria-label="A yellow comet-car circling a glowing magenta ring inside a neon tunnel. Crystal rocks fly out from the centre; tap anywhere to reverse direction and dodge them."></canvas>
+    <p id="log" class="sr-only" aria-live="polite"></p>
+
+    <div id="hud-mode" class="hidden">
+      <div class="mode-name" id="hud-mode-name">Classic</div>
+      <div class="mode-sub" id="hud-mode-sub">flip late, flip rarely</div>
+      <dl class="instruments">
+        <div class="inst"><dt>Shield</dt><dd id="stat-shield">—</dd></div>
+        <div class="inst"><dt>Flips</dt><dd id="stat-flips">0</dd></div>
+      </dl>
+    </div>
+
+    <div id="scoreboard" class="hidden" aria-live="off">
+      <div class="sb-label">Score</div>
+      <div class="sb-score" id="stat-score">0</div>
+      <div class="sb-rule"><span id="stat-time">0.0s</span> · <span id="stat-speed">0 km/h</span> · ★ +25 · near-miss +15</div>
+    </div>
+
+    <div class="topbar">
+      <button id="btn-fullscreen" class="pp-iconbtn" type="button" aria-label="Enter fullscreen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="btn-pause" class="pp-iconbtn hidden" type="button" aria-label="Pause">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5"/><rect x="14" y="5" width="4" height="14" rx="1.5"/></svg>
+      </button>
+      <button id="btn-sound" class="pp-iconbtn" type="button" aria-label="Sound on" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9H4z"/><path class="wave" d="M16 8.5a5 5 0 0 1 0 7" fill="none" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+
+    <div id="banner" class="hidden" aria-hidden="true"></div>
+    <p id="hint" class="hidden">Tap / Space to flip — every flip adds speed. ▼ = rock crossing.</p>
 
     <section id="start" class="pp-start" aria-labelledby="start-title">
       <div class="pp-start-inner">
         <header class="pp-start-head">
-          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#160b2e"/><circle cx="26" cy="26" r="16" fill="none" stroke="#ff5ea8" stroke-width="3"/><circle cx="26" cy="26" r="9" fill="none" stroke="#2ee6c8" stroke-width="2" stroke-dasharray="4 3"/><path d="M26 4l5 8H21z" fill="#ffe45e"/><circle cx="26" cy="26" r="2.6" fill="#fff"/></svg>
+          <svg class="pp-icon" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-loop"/></svg>
           <div>
             <h1 id="start-title" class="pp-start-title">Neon Loop</h1>
-            <p class="pp-start-lead">Your little comet-car circles a glowing ring on its own. Crystal rocks burst out of the tunnel core — one tap flips your direction, and every flip makes you faster.</p>
+            <p class="pp-start-lead">Your little comet-car circles a glowing magenta ring on its own. Crystal rocks burst out of the tunnel core — tap anywhere to flip direction, but every flip makes you faster. The chevron ▼ on the ring marks where each rock will cross. The red button top-right is fullscreen.</p>
           </div>
         </header>
         <div class="pp-modes">
-          <article class="pp-mode">
-            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid slice" viewBox="0 0 480 150" aria-hidden="true"><rect width="480" height="150" fill="#160b2e"/><circle cx="240" cy="75" r="58" fill="none" stroke="#ff5ea8" stroke-width="5"/><circle cx="240" cy="75" r="40" fill="none" stroke="#7c5cff" stroke-width="3" stroke-dasharray="7 6"/><circle cx="240" cy="75" r="22" fill="none" stroke="#2ee6c8" stroke-width="3"/><path d="M240 8l9 14h-18z" fill="#ffe45e"/><path d="M240 66l8 9-8 9-8-9z" fill="#ff6b5e"/><path d="M300 118l7 12h-14z" fill="#ffb454"/><path d="M168 110l10 5-4 10-10-5z" fill="#4da3ff"/><circle cx="240" cy="75" r="4" fill="#fff"/></svg>
-            <h2 class="pp-mode-title">Flip late, flip rarely</h2>
-            <p class="pp-mode-text"><strong>Gentle</strong>: slower rocks, shield fitted. <strong>Classic</strong>: the pure loop. <strong>Overdrive ×1.5</strong>: faster everything, score and a half. Stars +25, near-miss +15.</p>
-            <div class="pp-seg" role="group" aria-label="Mode">
-              <button type="button" data-mode="gentle">Gentle</button>
-              <button type="button" data-mode="classic">Classic</button>
-              <button type="button" data-mode="overdrive">Overdrive ×1.5</button>
-            </div>
-            <button id="btn-play" class="pp-btn primary" type="button">Start the loop!</button>
+          <article class="pp-mode" data-card="gentle">
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#1c0b33"/><circle cx="80" cy="45" r="32" fill="none" stroke="#ff5ea8" stroke-width="4"/><circle cx="80" cy="45" r="21" fill="none" stroke="#2ee6c8" stroke-width="2.4" stroke-dasharray="5 4"/><circle cx="80" cy="45" r="3.4" fill="#ffe45e"/><path d="M80 5l6 9H74z" fill="#ffe45e"/><circle cx="80" cy="13" r="11" fill="none" stroke="#2ee6c8" stroke-width="2.4" stroke-dasharray="4 3"/><path d="M98 54l6 7-8 3z" fill="#ffb454"/><path d="M52 62l4-8 4 8-4 3z" fill="#ffe45e"/></svg>
+            <h2 class="pp-mode-title">◎ Gentle</h2>
+            <p class="pp-mode-text">Slower rocks and a shield fitted from the start. The place to learn the loop.</p>
+            <button class="pp-btn primary" type="button" data-start-mode="gentle">Start Gentle</button>
+          </article>
+          <article class="pp-mode" data-card="classic">
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#1c0b33"/><circle cx="80" cy="45" r="32" fill="none" stroke="#ff5ea8" stroke-width="4"/><circle cx="80" cy="45" r="21" fill="none" stroke="#2ee6c8" stroke-width="2.4" stroke-dasharray="5 4"/><circle cx="80" cy="45" r="3.4" fill="#ffe45e"/><path d="M80 5l6 9H74z" fill="#ffe45e"/><path d="M96 34l8 8-8 8-8-8z" fill="#ff6b5e"/><path d="M58 58l7 9H51z" fill="#ffb454"/><path d="M112 66l5-6 5 6-5 4z" fill="#ffe45e"/></svg>
+            <h2 class="pp-mode-title">● Classic</h2>
+            <p class="pp-mode-text">The pure loop: no shield, honest speed. Flip late, flip rarely, shave rocks for +15.</p>
+            <button class="pp-btn primary" type="button" data-start-mode="classic">Start Classic</button>
+          </article>
+          <article class="pp-mode" data-card="overdrive">
+            <svg class="pp-mode-art" preserveAspectRatio="xMidYMid meet" viewBox="0 0 160 90" aria-hidden="true"><rect width="160" height="90" fill="#26073d"/><circle cx="80" cy="45" r="32" fill="none" stroke="#ff5ea8" stroke-width="5"/><circle cx="80" cy="45" r="21" fill="none" stroke="#ffe45e" stroke-width="2.4" stroke-dasharray="5 4"/><circle cx="80" cy="45" r="3.4" fill="#fff"/><path d="M80 4l7 10H73z" fill="#ffe45e"/><path d="M100 30l9 9-9 9-9-9z" fill="#ff6b5e"/><path d="M52 52l8 6-3 9-8-6z" fill="#4da3ff"/><path d="M18 22h30M12 34h24M112 70h30M118 80h24" stroke="#2ee6c8" stroke-width="3" stroke-linecap="round"/></svg>
+            <h2 class="pp-mode-title">▲ Overdrive ×1.5</h2>
+            <p class="pp-mode-text">Faster car, faster rocks, score and a half. For nerves of neon.</p>
+            <button class="pp-btn primary" type="button" data-start-mode="overdrive">Start Overdrive</button>
           </article>
         </div>
         <p id="record" class="pp-start-foot"></p>
@@ -64,7 +95,7 @@
     <div id="overlay" class="pp-overlay hidden">
       <div class="pp-panel" role="dialog" aria-labelledby="ov-name">
         <div class="pp-head">
-          <svg class="pp-icon" viewBox="0 0 52 52" aria-hidden="true"><rect width="52" height="52" rx="14" fill="#160b2e"/><circle cx="26" cy="26" r="16" fill="none" stroke="#ff5ea8" stroke-width="3"/><path d="M26 4l5 8H21z" fill="#ffe45e"/></svg>
+          <svg class="pp-icon" viewBox="0 0 100 100" aria-hidden="true"><use href="#i-loop"/></svg>
           <div id="ov-title" class="pp-eyebrow"></div>
           <h2 id="ov-name" class="pp-title"></h2>
         </div>
@@ -72,12 +103,11 @@
         <dl id="ov-stats"></dl>
         <div class="pp-actions">
           <button id="ov-main" class="pp-btn primary" type="button">Loop again</button>
-          <button id="ov-menu" class="pp-btn ghost" type="button">Back to start</button>
+          <button id="ov-menu" class="pp-btn" type="button">Back to start</button>
         </div>
       </div>
     </div>
   </main>
   <script src="game.js"></script>
-  <script src="ui/pewplay-estetica.js"></script>
 </body>
 </html>
