@@ -1,9 +1,10 @@
 {
   "$schema": "https://raw.githubusercontent.com/pewplay/pewplay/main/schema/game.schema.json",
   "title": "Neon Loop",
-  "description": "Flip a yellow comet-car around a glowing magenta ring to dodge crystal rocks bursting from the tunnel core in this free one-button arcade game.",
-  "about": "Your little yellow comet-car circles a glowing magenta ring on its own, deep inside a plum-and-teal neon tunnel that fills the whole screen. Crystal rocks burst out of the core and grow as they rush toward the ring, and your only control is flipping direction at exactly the right moment. A chevron on the ring marks where each rock will cross, so you can read the danger early and wait as long as you dare. Your score sits big at the top centre with time and speed under it, and the mode and shield plate sits at the top left.\n\nEvery flip makes your car permanently faster, so panicking early makes the rest of the run harder. Shave past a rock for a near-miss bonus, sweep up stars for extra points, and grab the shield orb to survive one hit. Three rock shapes keep you honest: quick orange shards, red crystals and wide blue boulders.\n\nGentle mode slows the rocks and fits a shield from the start, Classic is the pure loop, and Overdrive speeds everything up for one and a half times the score — pick a card in the menu to start. Your best run in each mode is saved for next time, and the red button at the top right toggles fullscreen from inside the game, menu included.",
-  "howToPlay": "Your car drives around the ring by itself. Tap anywhere, click or press Space to reverse its direction; every reversal adds speed. Rocks fly out of the centre and the chevron ▼ on the ring shows where each one will cross — if a rock crosses where your car is, the run ends unless your shield absorbs it. You score 10 points per second survived, +25 for each star and +15 for a near miss.",
+  "seoTitle": "Neon Loop: Free One-Button Reflex Game Online",
+  "description": "Neon Loop is a free online one-button arcade game: flip your comet-car around a glowing ring to dodge crystal rocks in three modes.",
+  "about": "Your little yellow comet-car circles a glowing magenta ring on its own, deep inside a plum-and-teal neon tunnel that fills the whole screen. Crystal rocks burst out of the core and grow as they rush toward the ring, and your only control is flipping direction at exactly the right moment. A chevron on the ring marks where each rock will cross, so you can read the danger early and wait as long as you dare. Your score sits big at the top centre with time and speed under it, and the mode and shield plate sits at the top left.\n\nEvery flip makes your car permanently faster, so panicking early makes the rest of the run harder. Shave past a rock for a near-miss bonus, sweep up stars for extra points, and grab the shield orb to survive one hit. Three rock shapes keep you honest: quick orange shards, red crystals and wide blue boulders.\n\nGentle mode slows the rocks and fits a shield from the start, Classic is the pure loop, and Overdrive speeds everything up for one and a half times the score — pick a card in the menu to start. Your best run in each mode is saved for next time.",
+  "howToPlay": "Neon Loop is a one-button game where you keep a car alive as it circles a glowing ring. The car drives by itself. Tap, click or press Space to reverse direction. Crystal rocks fly out from the centre, and a chevron on the ring shows where each will cross. Every reversal makes your car permanently faster, so flip only when needed.\n\nYou score 10 points per second survived, 25 for each star and 15 for a near miss. A rock hit ends the run unless your shield orb absorbs it. Gentle slows the rocks and starts you with a shield, Classic is the standard loop, and Overdrive speeds everything up for one and a half times the score. Each mode's best run is saved.",
   "controls": [
     {
       "input": "Tap anywhere / Click",
@@ -34,6 +35,10 @@
     "Grab the shield orb whenever it appears; it turns one fatal mistake into a scare. The shield plate top-left shows whether you are covered."
   ],
   "faq": [
+    {
+      "question": "How do you play Neon Loop?",
+      "answer": "Watch the chevrons to see where rocks will cross the ring, then reverse your car to stay clear. Collect stars and shields while surviving as long as you can."
+    },
     {
       "question": "Is Neon Loop free to play?",
       "answer": "Yes, Neon Loop is completely free and runs right in your browser with no download or sign-up."
